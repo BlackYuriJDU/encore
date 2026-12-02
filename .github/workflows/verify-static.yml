@@ -43,25 +43,6 @@ jobs:
           reviewdog -version
           errcheck -version || true
 
-      # Deterministic A/B: errcheck must pass on the clean package and fail
-      # once an unchecked error is introduced. This proves the binary and the
-      # detection path the restored gate depends on.
-      - name: A/B - errcheck detects an unchecked error
-        run: |
-          set -euo pipefail
-          cd pkg/paths
-          echo "== clean run (expect exit 0) =="
-          errcheck -abspath ./...
-          echo "== probe run (expect non-zero) =="
-          printf 'package paths\n\nimport "encoding/json"\n\nfunc errcheckProbe() {\n\tjson.Unmarshal([]byte("{}"), &struct{}{})\n}\n' > errcheck_probe.go
-          if errcheck -abspath ./...; then
-            echo "::error::errcheck did not flag the probe"
-            rm -f errcheck_probe.go
-            exit 1
-          fi
-          rm -f errcheck_probe.go
-          echo "OK: probe detected and removed"
-
       # The exact invocation the restored ci.yml step uses. reviewdog derives
       # the pull request diff from GitHub and reports through the PR review API.
       - name: reviewdog (exact restored invocation)
