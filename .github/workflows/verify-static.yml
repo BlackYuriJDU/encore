@@ -64,15 +64,20 @@ jobs:
           echo "OK: probe detected and removed"
 
       # Runs the repository's real .reviewdog.yml (same config the restored
-      # step uses). Allowed to fail on pre-existing diagnostics; the log is the
-      # evidence that reviewdog executes the make-based runners.
-      - name: reviewdog executes the repo config
-        continue-on-error: true
+      # step uses) against a real diff. A push event on a new branch has no
+      # base diff, so one is generated explicitly; the restored CI step runs on
+      # pull_request events, where reviewdog derives the same diff from GitHub.
+      - name: Build diff against origin/main
+        run: |
+          git fetch origin main --depth=1
+          git diff origin/main...HEAD > /tmp/changes.diff
+          wc -l /tmp/changes.diff
+
+      - name: reviewdog executes the repo config on a real diff
         env:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
-          reviewdog -conf=.reviewdog.yml -fail-on-error -filter-mode=nofilter -reporter=local 2>&1 | tee reviewdog.log
+          reviewdog -conf=.reviewdog.yml -fail-on-error -filter-mode=file -reporter=local -diff=/tmp/changes.diff 2>&1 | tee reviewdog.log
           echo "reviewdog_exit=$?"
-          echo "--- tail ---"
           tail -n 40 reviewdog.log
