@@ -1,0 +1,77 @@
+name: verify-static-analysis
+
+# Verification harness for the restored static-analysis gate.
+# Runs the same toolchain as ci.yml, but on a GitHub-hosted runner (the fork
+# has no Blacksmith runners). Throwaway branch: ci/verify-*.
+
+on:
+  push:
+    branches: ["ci/verify-*"]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: reviewdog/action-setup@v1
+        with:
+          reviewdog_version: latest
+
+      - name: Install CI tools
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@master
+          go install github.com/kisielk/errcheck@latest
+          go install github.com/gordonklaus/ineffassign@latest
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Show tool versions
+        run: |
+          reviewdog -version
+          errcheck -version || true
+
+      # Deterministic A/B: errcheck must pass on the clean package and fail
+      # once an unchecked error is introduced. This proves the binary and the
+      # detection path the restored gate depends on.
+      - name: A/B - errcheck detects an unchecked error
+        run: |
+          set -euo pipefail
+          cd pkg/paths
+          echo "== clean run (expect exit 0) =="
+          errcheck -abspath ./...
+          echo "== probe run (expect non-zero) =="
+          printf 'package paths\n\nimport "encoding/json"\n\nfunc errcheckProbe() {\n\tjson.Unmarshal([]byte("{}"), &struct{}{})\n}\n' > errcheck_probe.go
+          if errcheck -abspath ./...; then
+            echo "::error::errcheck did not flag the probe"
+            rm -f errcheck_probe.go
+            exit 1
+          fi
+          rm -f errcheck_probe.go
+          echo "OK: probe detected and removed"
+
+      # Runs the repository's real .reviewdog.yml (same config the restored
+      # step uses). Allowed to fail on pre-existing diagnostics; the log is the
+      # evidence that reviewdog executes the make-based runners.
+      - name: reviewdog executes the repo config
+        continue-on-error: true
+        env:
+          REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -o pipefail
+          reviewdog -conf=.reviewdog.yml -fail-on-error -filter-mode=nofilter -reporter=local 2>&1 | tee reviewdog.log
+          echo "reviewdog_exit=$?"
+          echo "--- tail ---"
+          tail -n 40 reviewdog.log
