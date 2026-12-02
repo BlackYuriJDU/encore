@@ -78,6 +78,6 @@ jobs:
           REVIEWDOG_GITHUB_API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
-          reviewdog -conf=.reviewdog.yml -fail-on-error -filter-mode=file -reporter=local -diff=/tmp/changes.diff 2>&1 | tee reviewdog.log
+          reviewdog -conf=.reviewdog.yml -fail-on-error -filter-mode=file -reporter=local -diff="cat /tmp/changes.diff" 2>&1 | tee reviewdog.log
           echo "reviewdog_exit=$?"
           tail -n 40 reviewdog.log
